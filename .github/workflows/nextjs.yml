@@ -33,16 +33,26 @@ jobs:
           key: ${{ runner.os }}-nextjs-${{ hashFiles('**/package-lock.json') }}
       - run: npm ci
       - run: npm run build
-      - name: Publish static site to gh-pages branch
+      - name: Publish static site for branch-based Pages
         if: github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd out
-          git init
+          touch out/.nojekyll
+          remote="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "deploy: publish static site"
-          git push --force origin HEAD:gh-pages
+
+          # Publish a clean static-only gh-pages branch
+          (cd out && git init -q && git checkout -q -b gh-pages && git add -A && git commit -qm "deploy: publish static site" && git push -q --force "$remote" HEAD:gh-pages)
+
+          # Also sync the static files into main's root, where Pages currently serves from
+          cp -a out/. .
+          git add -A -- .nojekyll 404.html _not-found.html _not-found.txt _not-found index.html index.txt _next __next._full.txt __next._head.txt __next._index.txt __next._tree.txt __next.__PAGE__.txt cv_resume_v_eng.pdf cv_resume_v_fr.pdf favicon.ico logos
+          if ! git diff --cached --quiet; then
+            git commit -qm "chore: sync static export for GitHub Pages"
+            git push -q "$remote" HEAD:main
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ./out
